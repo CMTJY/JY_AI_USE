@@ -1,0 +1,2 @@
+# Source templates must match the byte-preserving snapshots bundled in skills.
+Agents/wiki-memory-agent/** text eol=lf

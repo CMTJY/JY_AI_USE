@@ -1,9 +1,9 @@
 {
   "source": "Agents/wiki-memory-agent",
-  "bundled_on": "2026-10-15",
+  "bundled_on": "2026-12-02",
   "files": {
-    "README.md": "cc6ccdb8fed2deeead8eb456f7d40a73becf1792a331558ef171219b404806cf",
-    "template/AGENTS.md": "fa50602d919a43ebbfea8970fb5284824d8dae6b2cd300df2330d83aaf64a15a",
+    "README.md": "113fec1e6f234bea426946bc191e210efd70902dce16b5cf5337f5010ac5a3f8",
+    "template/AGENTS.md": "7a3e91b520ecfc7416e0bce72856c23a551c67080d59a6c8dc3de5d3801b45e3",
     "template/memory/INDEX.md": "b17174684c12e9ec1d35b3aa8428348e7321c0d2b08bd7a18f4ad43d4bc4e79f"
   }
 }

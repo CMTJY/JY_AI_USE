@@ -19,6 +19,9 @@ desktop.ini
 __pycache__/
 *.py[cod]
 
+# Project-local agent temporary files, caches, and test fixtures
+.agent-work/
+
 # Secrets
 **/secrets.env
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Behavior tests for bootstrap_memory; uses only temporary local projects.
+"""Behavior tests for bootstrap_memory; fixtures stay in this skill project.
 
 Run: python -B -m unittest discover -s Skills/teampnew/scripts -p test_bootstrap_memory.py -v
+Temporary projects are created only under Skills/teampnew/.agent-work/tests.
 """
 
 import importlib.util
@@ -11,6 +12,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 
 sys.dont_write_bytecode = True
@@ -20,6 +22,24 @@ bootstrap = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(bootstrap)
 SOURCE_SKILL = SCRIPT.parents[1]
 DAY = "2026-10-15"
+
+
+def is_linked_directory(path):
+    return path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction())
+
+
+def project_temporary_directory():
+    """Choose the fixed project-local location, rejecting redirected directories."""
+    if is_linked_directory(SOURCE_SKILL):
+        raise ValueError("The skill directory must not be a symbolic link or junction")
+    skill = SOURCE_SKILL.resolve(strict=True)
+    parent = skill
+    for name in (".agent-work", "tests"):
+        parent = parent / name
+        if is_linked_directory(parent) or not parent.resolve().is_relative_to(skill):
+            raise ValueError(f"Refusing linked or escaping test fixture directory: {parent}")
+        parent.mkdir(exist_ok=True)
+    return tempfile.TemporaryDirectory(prefix="teampnew-test-", dir=parent)
 
 
 def snapshot(root):
@@ -40,7 +60,7 @@ def snapshot(root):
 
 class BootstrapMemoryTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix="teampnew-test-")
+        temporary = project_temporary_directory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.project = self.root / "project"
@@ -53,6 +73,54 @@ class BootstrapMemoryTests(unittest.TestCase):
 
     def original_protocol(self):
         return (self.skill / "assets/wiki-memory-agent/template/AGENTS.md").read_bytes()
+
+    def legacy_protocol(self):
+        original = self.original_protocol()
+        self.assertIn(bootstrap.STORAGE_START, original)
+        return original.split(bootstrap.STORAGE_START, 1)[0].rstrip() + b"\n"
+
+    def legacy_agent(self, marked=False, crlf=False, modified=False):
+        legacy = self.legacy_protocol()
+        if modified:
+            legacy += b"\n# Unknown modification inside the old protocol\n"
+        if marked:
+            agent = (b"\xef\xbb\xbf# Keep user heading\n\n" + bootstrap.PROTOCOL_START
+                     + b"\n" + legacy + b"\n" + bootstrap.PROTOCOL_END
+                     + b"\n\n# Keep user footer after the protocol\n")
+        else:
+            agent = legacy
+        agent += (b"\n\n" + bootstrap.ROUTE_START + b"\n" + bootstrap.ROUTING_SUPPLEMENT
+                  + b"\n" + bootstrap.ROUTE_END + b"\n\n# Keep final user notes\n")
+        return agent.replace(b"\n", b"\r\n") if crlf else agent
+
+    def assert_legacy_upgrade(self, marked=False, crlf=False):
+        before = self.legacy_agent(marked=marked, crlf=crlf)
+        target = self.project / "AGENTS.md"
+        target.write_bytes(before)
+
+        self.install()
+
+        current = target.read_bytes()
+        self.assertTrue(current.startswith(before))
+        self.assertEqual(current.count(bootstrap.STORAGE_START), 1)
+        self.assertEqual(current.count(bootstrap.STORAGE_END), 1)
+        self.assertEqual(current.count(bootstrap.PROTOCOL_START), int(marked))
+        self.assertEqual(current.count(bootstrap.PROTOCOL_END), int(marked))
+        self.assertEqual(current.count(bootstrap.ROUTE_START), 1)
+        self.assertEqual(current.count(bootstrap.ROUTE_END), 1)
+        normalized_current = current.replace(b"\r\n", b"\n")
+        self.assertEqual(normalized_current.count(self.legacy_protocol().strip()), 1)
+        self.assertEqual(normalized_current.count(bootstrap.ROUTING_SUPPLEMENT), 1)
+        original = self.original_protocol()
+        storage = original[original.index(bootstrap.STORAGE_START):
+                           original.index(bootstrap.STORAGE_END) + len(bootstrap.STORAGE_END)]
+        self.assertEqual(current[len(before):].strip(), storage)
+        installed = snapshot(self.project)
+
+        result = bootstrap.install(self.project, self.skill, "2026-10-16")
+
+        self.assertEqual(snapshot(self.project), installed)
+        self.assertEqual({item["action"] for item in result["files"]}, {"preserved"})
 
     def make_link(self, link, target, directory=False):
         try:
@@ -246,6 +314,109 @@ class BootstrapMemoryTests(unittest.TestCase):
             bootstrap.install(self.project, self.skill, "2026-02-30")
 
         self.assertEqual(snapshot(self.project), before)
+
+    def test_legacy_unmarked_protocol_upgrade_only_appends_storage_once(self):
+        self.assert_legacy_upgrade()
+
+    def test_legacy_marked_protocol_upgrade_preserves_all_user_bytes(self):
+        self.assert_legacy_upgrade(marked=True)
+
+    def test_legacy_crlf_unmarked_protocol_upgrade_preserves_original_line_endings(self):
+        self.assert_legacy_upgrade(crlf=True)
+
+    def test_legacy_crlf_marked_protocol_upgrade_preserves_original_line_endings(self):
+        self.assert_legacy_upgrade(marked=True, crlf=True)
+
+    def test_unknown_edit_in_legacy_marked_protocol_is_rejected_without_writes(self):
+        for crlf in (False, True):
+            with self.subTest(crlf=crlf):
+                old = self.legacy_agent(marked=True, crlf=crlf, modified=True)
+                (self.project / "AGENTS.md").write_bytes(old)
+                before = snapshot(self.project)
+
+                with self.assertRaises(ValueError):
+                    self.install()
+
+                self.assertEqual(snapshot(self.project), before)
+
+    def test_custom_agent_with_storage_only_gets_protocol_without_duplicate_storage(self):
+        original = self.original_protocol()
+        storage = original[original.index(bootstrap.STORAGE_START):
+                           original.index(bootstrap.STORAGE_END) + len(bootstrap.STORAGE_END)]
+        before = b"# Keep custom user heading\n\n" + storage + b"\n\n# Keep custom user footer\n"
+        target = self.project / "AGENTS.md"
+        target.write_bytes(before)
+
+        self.install()
+
+        current = target.read_bytes()
+        self.assertTrue(current.startswith(before))
+        self.assertEqual(current.count(bootstrap.STORAGE_START), 1)
+        self.assertEqual(current.count(bootstrap.STORAGE_END), 1)
+        self.assertEqual(current.count(storage), 1)
+        self.assertEqual(current.replace(b"\r\n", b"\n").count(self.legacy_protocol().strip()), 1)
+        installed = snapshot(self.project)
+
+        result = bootstrap.install(self.project, self.skill, "2026-10-16")
+
+        self.assertEqual(snapshot(self.project), installed)
+        self.assertEqual({item["action"] for item in result["files"]}, {"preserved"})
+
+    def test_unknown_edit_in_existing_storage_is_rejected_without_writes(self):
+        original = self.original_protocol()
+        storage = original[original.index(bootstrap.STORAGE_START):
+                           original.index(bootstrap.STORAGE_END) + len(bootstrap.STORAGE_END)]
+        modified = storage.replace(bootstrap.STORAGE_END,
+                                   b"\n# Unknown change to storage policy\n" + bootstrap.STORAGE_END)
+        old = b"# Keep user heading\n\n" + modified + b"\n\n# Keep user footer\n"
+        (self.project / "AGENTS.md").write_bytes(old)
+        before = snapshot(self.project)
+
+        with self.assertRaises(ValueError):
+            self.install()
+
+        self.assertEqual(snapshot(self.project), before)
+
+    def test_dry_run_legacy_migration_changes_nothing(self):
+        for marked in (False, True):
+            with self.subTest(marked=marked):
+                (self.project / "AGENTS.md").write_bytes(self.legacy_agent(marked=marked, crlf=True))
+                before = snapshot(self.project)
+
+                result = self.install(dry_run=True)
+
+                self.assertEqual(snapshot(self.project), before)
+                self.assertEqual(result["status"], "dry_run")
+                self.assertEqual(next(item["action"] for item in result["files"]
+                                      if item["path"] == "AGENTS.md"), "appended")
+
+    def test_fixtures_stay_inside_skill_regardless_of_system_temp_settings(self):
+        expected = (SOURCE_SKILL / ".agent-work/tests").resolve(strict=True)
+        self.assertEqual(self.root.resolve(strict=True).parent, expected)
+        redirected = self.root / "ignored-system-temp"
+        with mock.patch.dict(os.environ, {"TMP": str(redirected), "TEMP": str(redirected),
+                                          "TMPDIR": str(redirected)}):
+            with mock.patch.object(tempfile, "tempdir", str(redirected)):
+                with project_temporary_directory() as temporary:
+                    created = Path(temporary).resolve(strict=True)
+                    self.assertEqual(created.parent, expected)
+                    self.assertTrue(created.is_relative_to(SOURCE_SKILL.resolve(strict=True)))
+                    self.assertFalse(redirected.exists())
+        self.assertFalse(created.exists())
+
+    def test_fixture_directory_link_is_rejected_before_redirected_writes(self):
+        fake_skill = self.root / "fixture-skill"
+        fake_skill.mkdir()
+        redirected = self.root / "redirected-fixtures"
+        redirected.mkdir()
+        self.make_link(fake_skill / ".agent-work", redirected, directory=True)
+        before = snapshot(redirected)
+
+        with mock.patch.dict(globals(), {"SOURCE_SKILL": fake_skill}):
+            with self.assertRaises(ValueError):
+                project_temporary_directory()
+
+        self.assertEqual(snapshot(redirected), before)
 
 
 if __name__ == "__main__":

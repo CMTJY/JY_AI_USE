@@ -183,6 +183,8 @@ python "Agents/StartupPlanner Pro/tools/package_agent.py" marketing-xiaohongshu-
 
 面向 **Codex、Cursor、TRAE** 等 AI 工具的项目级 Wiki 记忆协议。它要求 AI 每轮先读取短索引，再按当前任务渐进加载少量主题页；最终答复前仅把经过确认或验证、具有长期价值的信息写入记忆。
 
+项目生成文件、临时文件、工具缓存和构建输出默认限定在各自项目内；通过显式路径及进程级配置约束子进程，不依赖工作目录自动隔离。旧版项目保留原有 `AGENTS.md` 并追加新条款；teamPNew 同步内置模板并支持已知旧版协议的追加升级。
+
 模板使用普通 `AGENTS.md`、Markdown 和相对链接，不依赖数据库、向量检索或 MCP。接入时把 `template/AGENTS.md` 和 `template/memory/INDEX.md` 合并或复制到目标项目根目录即可。
 
 > 📂 位置：[Agents/wiki-memory-agent/](Agents/wiki-memory-agent/)
@@ -217,7 +219,7 @@ python "Agents/StartupPlanner Pro/tools/package_agent.py" marketing-xiaohongshu-
 |------|------|
 | [lark-doc-local-publish](Skills/lark-doc-local-publish/) | 本地 Markdown → 飞书云文档发布，支持标题自动编号 |
 | [lark-doc-precision](Skills/lark-doc-precision/) | 飞书文档精准修改——定位目标 block，只改目标，其余不动 |
-| [teamPNew](Skills/teampnew/) | 总管理知识库/团队项目启动与目录一致性检查，内置完整 Wiki Memory Agent；标准调用标识 `teampnew` |
+| [teamPNew](Skills/teampnew/) | 总管理知识库/团队项目启动与目录一致性检查，内置完整 Wiki Memory Agent 和项目内文件/缓存约束；标准调用标识 `teampnew` |
 
 ### 开发超能力系列（Superpowers）
 

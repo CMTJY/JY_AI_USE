@@ -17,6 +17,8 @@ PROTOCOL_START = b"<!-- teampnew:wiki-memory-agent:start -->"
 PROTOCOL_END = b"<!-- teampnew:wiki-memory-agent:end -->"
 ROUTE_START = b"<!-- teampnew:route-first:start -->"
 ROUTE_END = b"<!-- teampnew:route-first:end -->"
+STORAGE_START = b"<!-- wiki-memory-agent:project-storage:v1:start -->"
+STORAGE_END = b"<!-- wiki-memory-agent:project-storage:v1:end -->"
 ROUTING_SUPPLEMENT = """
 ## teamPNew 项目补充
 
@@ -69,12 +71,46 @@ def checked_target(project, relative):
     return path
 
 
-def append_block(data, start, content, end):
+def marked_content(data, start, end):
     if start in data or end in data:
         if data.count(start) != 1 or data.count(end) != 1 or data.index(start) > data.index(end):
             raise ValueError("Incomplete or duplicate teamPNew marker; inspect existing rules")
+        return data[data.index(start) + len(start):data.index(end)].strip()
+    return None
+
+
+def append_block(data, start, content, end):
+    if marked_content(data, start, end) is not None:
         return data
     return data + b"\n\n" + start + b"\n" + content + b"\n" + end + b"\n"
+
+
+def ensure_protocol(agent, original):
+    """Append the new storage section to an intact pre-storage installation.
+
+    The shipped template retains the exact old protocol as its prefix. Only
+    that known predecessor is upgraded; unknown edits in marked blocks stop
+    before any project writes. Existing user bytes are never replaced.
+    """
+    storage = marked_content(original, STORAGE_START, STORAGE_END)
+    if storage is None:
+        raise ValueError("Bundled protocol is missing the project storage policy")
+    legacy = normalized(original.split(STORAGE_START, 1)[0])
+    existing_storage = marked_content(agent, STORAGE_START, STORAGE_END)
+    if existing_storage is not None and normalized(existing_storage) != normalized(storage):
+        raise ValueError("Existing storage policy differs; merge it manually without overwriting")
+    existing_protocol = marked_content(agent, PROTOCOL_START, PROTOCOL_END)
+    if existing_protocol is not None and normalized(existing_protocol) not in (legacy, normalized(original)):
+        raise ValueError("Existing marked protocol differs; merge it manually without overwriting")
+    if normalized(original) in normalized(agent):
+        return agent
+    if legacy in normalized(agent):
+        return append_block(agent, STORAGE_START, storage, STORAGE_END)
+    if existing_storage is not None:
+        # A user may have installed only the new storage section manually.
+        # Supply the remaining protocol without duplicating its storage markers.
+        return append_block(agent, PROTOCOL_START, original.split(STORAGE_START, 1)[0].rstrip(), PROTOCOL_END)
+    return append_block(agent, PROTOCOL_START, original, PROTOCOL_END)
 
 
 def plan_install(project, skill_root, day):
@@ -92,13 +128,10 @@ def plan_install(project, skill_root, day):
             data.decode("utf-8-sig")
     original = (bundle / "template/AGENTS.md").read_bytes()
     agent = before[0] if before[0] is not None else original
-    if normalized(original) not in normalized(agent):
-        if PROTOCOL_START in agent:
-            raise ValueError("Existing marked protocol differs; merge it manually without overwriting")
-        agent = append_block(agent, PROTOCOL_START, original, PROTOCOL_END)
+    agent = ensure_protocol(agent, original)
     agent = append_block(agent, ROUTE_START, ROUTING_SUPPLEMENT, ROUTE_END)
     # A damaged routing block must not silently be accepted as an installation.
-    if ROUTING_SUPPLEMENT not in agent:
+    if normalized(ROUTING_SUPPLEMENT) not in normalized(agent):
         raise ValueError("Existing routing supplement differs; inspect and merge it manually")
     policy = before[2]
     if policy is None:

@@ -52,6 +52,7 @@ AWENAI-TOOL/
 │   ├── model-up/                     #   多模态代理（文字模型看图）
 │   ├── skill-creator/                #   自定义技能创建工厂
 │   ├── teampnew/                     #   飞书项目启动、记忆迁移与路由检查
+│   ├── doc-style/                    #   飞书语言规则写作与反馈优化
 │   └── superpowers/                  #   开发工作流超能力系列
 │
 └── LICENSE                           # MIT License
@@ -218,6 +219,9 @@ python "Agents/StartupPlanner Pro/tools/package_agent.py" marketing-xiaohongshu-
 | [lark-doc-local-publish](Skills/lark-doc-local-publish/) | 本地 Markdown → 飞书云文档发布，支持标题自动编号 |
 | [lark-doc-precision](Skills/lark-doc-precision/) | 飞书文档精准修改——定位目标 block，只改目标，其余不动 |
 | [teamPNew](Skills/teampnew/) | 总管理知识库/团队项目启动与目录一致性检查，内置完整 Wiki Memory Agent；标准调用标识 `teampnew` |
+| [doc-style](Skills/doc-style/SKILL.md) | 自定义飞书语言规则写作：首次绑定、默认模板换绑、根据具体反馈原位优化规则；初始链接为空，支持跨 Agent 平台 |
+
+调用示例：`使用 doc-style，按我的语言规则模板写一份周报。` 首次使用会索取飞书模板链接；以后可说“把默认规则模板换成这个链接”或“以后避免碎段落，把这条偏好补进规则模板”。私有绑定写入技能目录的 `config.local.json`，不提交到 GitHub。平台接入与迁移说明见 [平台接入](Skills/doc-style/references/platforms.md)。
 
 ### 开发超能力系列（Superpowers）
 

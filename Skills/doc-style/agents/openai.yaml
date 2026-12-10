@@ -1,0 +1,4 @@
+interface:
+  display_name: "自定义写作语言规则"
+  short_description: "按飞书语言规则模板撰写文档，并根据具体反馈原位优化规则与稿件"
+  default_prompt: "使用 $doc-style，先检查已绑定的飞书语言规则模板，再按其中规则撰写或修改文档。"
